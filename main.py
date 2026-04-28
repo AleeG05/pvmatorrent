@@ -4,34 +4,26 @@ from PyQt6.QtWidgets import (QApplication, QMainWindow, QTabWidget, QWidget,
                              QTableWidget, QTableWidgetItem, QHeaderView, 
                              QFileDialog, QMenu, QDialog, QFormLayout, QMessageBox, QLabel)
 from PyQt6.QtCore import QTimer, Qt
-from PyQt6.QtGui import QAction, QIcon, QFont
+from PyQt6.QtGui import QAction
 from torrent_engine import TorrentManager
 from search_engine import SearchEngine
 
 class AddSourceDialog(QDialog):
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.setWindowTitle("Nueva Fuente Inteligente")
-        self.setMinimumWidth(450)
+        self.setWindowTitle("Add Torrent Source")
         layout = QFormLayout(self)
-
         self.site_name = QLineEdit()
         self.search_url = QLineEdit()
-        self.search_url.setPlaceholderText("https://web.com/search?q={query}")
+        self.search_url.setPlaceholderText("https://site.com/search?q={query}")
+        
+        help_t = QLabel("Go to the website, search for anything, copy the URL and replace your search term with {query}")
+        help_t.setWordWrap(True)
 
-        help_text = QLabel("<b>Cómo añadir una web:</b><br>"
-                           "1. Busca algo en la web de torrents.<br>"
-                           "2. Copia la URL y pégala aquí.<br>"
-                           "3. Sustituye lo que buscaste por <b>{query}</b>")
-        help_text.setWordWrap(True)
-        help_text.setStyleSheet("background-color: #f9f9f9; padding: 5px; border-radius: 3px;")
-
-        layout.addRow(help_text)
-        layout.addRow("Nombre del Sitio:", self.site_name)
-        layout.addRow("URL de Búsqueda:", self.search_url)
-
-        self.btn = QPushButton("Verificar y Guardar")
-        self.btn.setFixedHeight(35)
+        layout.addRow(help_t)
+        layout.addRow("Site Name:", self.site_name)
+        layout.addRow("Search URL:", self.search_url)
+        self.btn = QPushButton("Save Source")
         self.btn.clicked.connect(self.accept)
         layout.addRow(self.btn)
 
@@ -41,131 +33,94 @@ class AddSourceDialog(QDialog):
 class PvmaTorrent(QMainWindow):
     def __init__(self):
         super().__init__()
-        self.setWindowTitle("PvmaTorrent")
+        self.setWindowTitle("PVMatorrent Pro")
         self.resize(1100, 700)
-        
         self.engine = TorrentManager()
         self.searcher = SearchEngine()
         self.current_downloads = []
 
-        self.tabs = QTabWidget()
-        self.setCentralWidget(self.tabs)
+        tabs = QTabWidget()
+        self.setCentralWidget(tabs)
 
-        self.init_search_tab()
-        self.init_downloads_tab()
-
-        self.timer = QTimer()
-        self.timer.timeout.connect(self.refresh_downloads)
-        self.timer.start(1500)
-
-    def init_search_tab(self):
-        layout = QVBoxLayout()
-        
-        # Barra superior
-        top_bar = QHBoxLayout()
-        self.path_edit = QLineEdit(self.engine.save_path)
-        self.path_edit.setReadOnly(True)
-        btn_path = QPushButton("Carpeta")
+        search_widget = QWidget()
+        search_ly = QVBoxLayout(search_widget)
+        top = QHBoxLayout()
+        self.p_display = QLineEdit(self.engine.save_path)
+        self.p_display.setReadOnly(True)
+        btn_path = QPushButton("Download Folder")
         btn_path.clicked.connect(self.change_folder)
-        btn_add = QPushButton("Nueva Web")
+        btn_add = QPushButton("Add Web Source")
         btn_add.clicked.connect(self.add_source)
-        top_bar.addWidget(self.path_edit)
-        top_bar.addWidget(btn_path)
-        top_bar.addWidget(btn_add)
+        top.addWidget(self.p_display); top.addWidget(btn_path); top.addWidget(btn_add)
+        
+        bar = QHBoxLayout()
+        self.s_input = QLineEdit(); self.s_input.setPlaceholderText("Search here...")
+        self.s_input.returnPressed.connect(self.run_search)
+        btn_go = QPushButton("Search"); btn_go.clicked.connect(self.run_search)
+        bar.addWidget(self.s_input); bar.addWidget(btn_go)
 
-        # Buscador
-        search_box = QHBoxLayout()
-        self.search_input = QLineEdit()
-        self.search_input.setPlaceholderText("Nombre de la peli, juego o serie...")
-        self.search_input.setFixedHeight(30)
-        self.search_input.returnPressed.connect(self.run_search)
-        btn_search = QPushButton("Buscar")
-        btn_search.clicked.connect(self.run_search)
-        search_box.addWidget(self.search_input)
-        search_box.addWidget(btn_search)
+        self.s_table = QTableWidget(0, 4)
+        self.s_table.setHorizontalHeaderLabels(["Name", "Size", "Status", "Action"])
+        self.s_table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
+        
+        search_ly.addLayout(top); search_ly.addLayout(bar); search_ly.addWidget(self.s_table)
+        tabs.addTab(search_widget, "Search")
 
-        self.search_table = QTableWidget(0, 4)
-        self.search_table.setHorizontalHeaderLabels(["Resultado", "Peso", "Seeds", "Acción"])
-        self.search_table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
-        self.search_table.setAlternatingRowColors(True)
-
-        layout.addLayout(top_bar)
-        layout.addLayout(search_box)
-        layout.addWidget(self.search_table)
-
-        container = QWidget()
-        container.setLayout(layout)
-        self.tabs.addTab(container, "Buscador")
-
-    def add_source(self):
-        diag = AddSourceDialog(self)
-        if diag.exec():
-            data = diag.get_data()
-            if "{query}" not in data['search_url']:
-                QMessageBox.critical(self, "Error", "La URL debe contener {query}")
-                return
-            
-            fname = f"sources/{data['site_name'].lower().replace(' ', '_')}.json"
-            with open(fname, 'w', encoding='utf-8') as f:
-                json.dump(data, f, indent=4)
-            QMessageBox.information(self, "Listo", f"Fuente '{data['site_name']}' activada.")
-
-    def run_search(self):
-        q = self.search_input.text()
-        if not q: return
-        self.search_table.setRowCount(0)
-        results = self.searcher.search_all(q)
-        for res in results:
-            row = self.search_table.rowCount()
-            self.search_table.insertRow(row)
-            self.search_table.setItem(row, 0, QTableWidgetItem(res['name']))
-            self.search_table.setItem(row, 1, QTableWidgetItem(res['size']))
-            self.search_table.setItem(row, 2, QTableWidgetItem(res['seeds']))
-            btn = QPushButton("Descargar")
-            btn.clicked.connect(lambda _, m=res['magnet']: self.start_dl(m))
-            self.search_table.setCellWidget(row, 3, btn)
-
-    def change_folder(self):
-        f = QFileDialog.getExistingDirectory(self, "Seleccionar Carpeta")
-        if f:
-            self.engine.set_save_path(f)
-            self.path_edit.setText(f)
-
-    def start_dl(self, magnet):
-        self.engine.add_magnet(magnet)
-        self.tabs.setCurrentIndex(1)
-
-    def init_downloads_tab(self):
-        layout = QVBoxLayout()
         self.dl_table = QTableWidget(0, 5)
-        self.dl_table.setHorizontalHeaderLabels(["Nombre", "Tamaño", "Progreso", "Velocidad", "Estado"])
+        self.dl_table.setHorizontalHeaderLabels(["Name", "Total Size", "Progress", "Speed", "State"])
         self.dl_table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
         self.dl_table.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
-        self.dl_table.customContextMenuRequested.connect(self.show_context_menu)
-        layout.addWidget(self.dl_table)
-        container = QWidget()
-        container.setLayout(layout)
-        self.tabs.addTab(container, "Descargas")
+        self.dl_table.customContextMenuRequested.connect(self.show_context)
+        tabs.addTab(self.dl_table, "Downloads")
 
-    def show_context_menu(self, pos):
+        self.timer = QTimer()
+        self.timer.timeout.connect(self.refresh)
+        self.timer.start(1500)
+
+    def closeEvent(self, event):
+        self.engine.terminate()
+        event.accept()
+
+    def add_source(self):
+        d = AddSourceDialog(self)
+        if d.exec():
+            data = d.get_data()
+            if data['site_name']:
+                with open(f"sources/{data['site_name'].lower().replace(' ', '_')}.json", 'w') as f:
+                    json.dump(data, f)
+
+    def run_search(self):
+        query = self.s_input.text()
+        if not query: return
+        self.s_table.setRowCount(0)
+        for r in self.searcher.search_all(query):
+            row = self.s_table.rowCount()
+            self.s_table.insertRow(row)
+            self.s_table.setItem(row, 0, QTableWidgetItem(r['name']))
+            self.s_table.setItem(row, 1, QTableWidgetItem(r['size']))
+            self.s_table.setItem(row, 2, QTableWidgetItem(r['seeds']))
+            b = QPushButton("Download"); b.clicked.connect(lambda _, m=r['magnet']: self.engine.add_magnet(m))
+            self.s_table.setCellWidget(row, 3, b)
+
+    def change_folder(self):
+        f = QFileDialog.getExistingDirectory(self, "Select Folder")
+        if f: self.engine.set_save_path(f); self.p_display.setText(f)
+
+    def show_context(self, pos):
         item = self.dl_table.itemAt(pos)
         if not item: return
         data = self.current_downloads[item.row()]
         menu = QMenu()
-        p_text = "Reanudar" if data['state'] == 'paused' else "Pausar"
-        act_p = QAction(p_text, self)
-        act_p.triggered.connect(lambda: self.engine.resume_torrent(data['gid']) if data['state'] == 'paused' else self.engine.pause_torrent(data['gid']))
-        
-        act_f = QAction("📂 Abrir Carpeta", self)
-        act_f.triggered.connect(lambda: os.startfile(data['dir']))
-        
-        act_d = QAction("❌ Eliminar", self)
-        act_d.triggered.connect(lambda: self.engine.remove_torrent(data['gid']))
-        
-        menu.addActions([act_p, act_f, act_d])
-        menu.exec(self.dl_table.mapToGlobal(pos))
+        p_text = "Resume" if data['state'] == 'paused' else "Pause"
+        a_p = QAction(p_text, self)
+        a_p.triggered.connect(lambda: self.engine.resume_torrent(data['gid']) if data['state'] == 'paused' else self.engine.pause_torrent(data['gid']))
+        a_f = QAction("Open Folder", self)
+        a_f.triggered.connect(lambda: os.startfile(data['dir']))
+        a_d = QAction("Delete", self)
+        a_d.triggered.connect(lambda: self.engine.remove_torrent(data['gid']))
+        menu.addActions([a_p, a_f, a_d]); menu.exec(self.dl_table.mapToGlobal(pos))
 
-    def refresh_downloads(self):
+    def refresh(self):
         self.current_downloads = self.engine.get_status()
         self.dl_table.setRowCount(len(self.current_downloads))
         for i, d in enumerate(self.current_downloads):
@@ -177,6 +132,5 @@ class PvmaTorrent(QMainWindow):
 
 if __name__ == "__main__":
     app = QApplication(sys.argv)
-    window = PvmaTorrent()
-    window.show()
+    w = PvmaTorrent(); w.show()
     sys.exit(app.exec())
