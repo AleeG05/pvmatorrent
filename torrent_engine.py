@@ -25,7 +25,19 @@ class TorrentManager:
 
         try:
             self.process = subprocess.Popen(
-                [aria_exe, "--enable-rpc", "--rpc-listen-all=true", "--quiet=true"],
+                [
+                    aria_exe, 
+                    "--enable-rpc", 
+                    "--rpc-listen-all=true", 
+                    "--quiet=true",
+                    "--bt-require-crypto=true",
+                    "--bt-min-crypto-level=arc4",
+                    "--listen-port=50000-50100",
+                    "--dht-listen-port=50000-50100",
+                    "--bt-enable-lpd=false",
+                    "--peer-id-prefix=-DE13F0-",
+                    "--user-agent=Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/110.0.0.0 Safari/537.36"
+                ],
                 creationflags=CREATE_NO_WINDOW,
                 shell=False
             )
@@ -58,7 +70,10 @@ class TorrentManager:
 
     def add_magnet(self, magnet_link):
         try:
-            self.api.add_magnet(magnet_link, options={"dir": self.save_path})
+            self.api.add_magnet(magnet_link, options={
+                "dir": self.save_path,
+                "bt-remove-unselected-file": "true"
+            })
         except: pass
 
     def pause_torrent(self, gid):
